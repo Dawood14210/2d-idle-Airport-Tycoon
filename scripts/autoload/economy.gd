@@ -29,6 +29,9 @@ var lifetime_earnings: float = 0.0
 
 var _stages: Dictionary = {} # StringName -> StageData
 var _planes: Dictionary = {} # StringName -> PlaneData
+## Stage ids whose .tres failed to load. Remembered so we report the
+## problem once at startup instead of spamming Output every frame.
+var _failed_stages: Dictionary = {} # StringName -> bool
 var _stage_ids: Array[StringName] = [&"checkin", &"security", &"boarding"]
 var _base_fare: float = 5.0
 
@@ -56,6 +59,10 @@ func _on_upgrades_changed() -> void:
 ## capacity = base_rate * level, doubled at each milestone level.
 func capacity_at_level(stage_id: StringName, level: int) -> float:
 	var data: StageData = get_stage_data(stage_id)
+	if data == null:
+		# get_stage_data already reported the missing file once. Returning
+		# 0.0 keeps the game alive (at $0 income) instead of crashing.
+		return 0.0
 	return data.base_rate * float(level) * _milestone_multiplier(level)
 
 
@@ -98,17 +105,19 @@ func bottleneck_stage() -> StringName:
 
 ## Average fare multiplier across the whole fleet (1 propeller = x1).
 func average_fare_multiplier() -> float:
-	var total_planes: int = 0
+	# Named plane_total, not total_planes: that would shadow the
+	# total_planes() function below (Godot warns about shadowing).
+	var plane_total: int = 0
 	var weighted: float = 0.0
 	for key in _planes.keys():
 		var plane_id: StringName = StringName(key)
 		var plane: PlaneData = _planes[plane_id] as PlaneData
 		var count: int = GameState.get_plane_count(plane_id)
-		total_planes += count
+		plane_total += count
 		weighted += plane.fare_multiplier * float(count)
-	if total_planes == 0:
+	if plane_total == 0:
 		return 1.0
-	return weighted / float(total_planes)
+	return weighted / float(plane_total)
 
 
 ## fare = base_fare x average plane multiplier.
@@ -131,6 +140,8 @@ func income_per_second() -> float:
 ## cost = base_cost x growth ^ (current_level - 1). Level 1 pays base_cost.
 func upgrade_cost(stage_id: StringName) -> float:
 	var data: StageData = get_stage_data(stage_id)
+	if data == null:
+		return 0.0 # see capacity_at_level: missing data must never crash
 	var levels_bought: int = GameState.get_level(stage_id) - 1
 	return data.base_cost * pow(data.cost_growth, float(levels_bought))
 
@@ -153,7 +164,20 @@ func try_upgrade(stage_id: StringName) -> bool:
 # --- Accessors for the UI ------------------------------------------------------
 
 func get_stage_data(stage_id: StringName) -> StageData:
-	return _stages.get(stage_id) as StageData
+	if _stages.has(stage_id):
+		return _stages[stage_id] as StageData
+	if _failed_stages.has(stage_id):
+		return null # already reported once when loading failed
+	# Fallback: load by the conventional path and cache it under the
+	# requested id. Covers any case where _load_data missed this stage.
+	var path: String = "res://data/stages/%s.tres" % String(stage_id)
+	var data: StageData = load(path) as StageData
+	if data != null:
+		_stages[stage_id] = data
+		return data
+	_failed_stages[stage_id] = true
+	push_error("Economy: no stage data for '%s' (tried %s)." % [String(stage_id), path])
+	return null
 
 
 func get_plane_data(plane_id: StringName) -> PlaneData:
@@ -167,7 +191,10 @@ func stage_ids() -> Array[StringName]:
 func stage_display_name(stage_id: StringName) -> String:
 	if stage_id == FLEET_ID:
 		return "Fleet"
-	return get_stage_data(stage_id).display_name
+	var data: StageData = get_stage_data(stage_id)
+	if data == null:
+		return String(stage_id) # show the raw id rather than crash
+	return data.display_name
 
 
 func total_planes() -> int:
@@ -190,20 +217,37 @@ func _milestone_multiplier(level: int) -> float:
 
 func _load_data() -> void:
 	for i in STAGE_PATHS.size():
-		var data: StageData = load(STAGE_PATHS[i]) as StageData
-		if data != null:
+		var path: String = STAGE_PATHS[i]
+		var data: StageData = load(path) as StageData
+		if data == null:
+			# Do NOT swallow this silently (that used to become a Nil crash
+			# in the HUD). Report it once, remember it, move on.
+			var failed_id: StringName = StringName(path.get_file().get_basename())
+			_failed_stages[failed_id] = true
+			var message: String = "Economy: could not load stage data from '%s'." % path
+			message += " If you just switched Godot versions, let the editor finish"
+			message += " importing and run again (or delete the .godot folder and reopen)."
+			push_error(message)
+		else:
 			_stages[data.stage_id] = data
 	for i in PLANE_PATHS.size():
 		var plane: PlaneData = load(PLANE_PATHS[i]) as PlaneData
-		if plane != null:
+		if plane == null:
+			push_error("Economy: could not load plane data from '%s'." % PLANE_PATHS[i])
+		else:
 			_planes[plane.plane_id] = plane
 	var city: CityData = load(CITY_PATH) as CityData
-	if city != null:
+	if city == null:
+		push_error("Economy: could not load city data from '%s'; using default fare $5." % CITY_PATH)
+	else:
 		_base_fare = city.base_fare
 
 
 ## 950 -> "950", 1234 -> "1.2K", 3400000 -> "3.4M". Every label uses this.
-static func format_amount(amount: float) -> String:
+## Not static on purpose: the HUD calls it on the Economy autoload instance,
+## and Godot 4.4+ warns (STATIC_CALLED_ON_INSTANCE) when a static function
+## is called through an instance.
+func format_amount(amount: float) -> String:
 	var value: float = absf(amount)
 	var units: Array[String] = ["", "K", "M", "B", "T", "Qa", "Qi"]
 	var unit_index: int = 0
