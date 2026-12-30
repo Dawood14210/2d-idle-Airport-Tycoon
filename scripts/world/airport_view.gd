@@ -6,11 +6,13 @@ extends Node2D
 ## so the player can SEE where the jam is. Built in code (like the HUD)
 ## so the scene file stays tiny and positions live in one place.
 
-const TILE: Texture2D = preload("res://art/ground_tile.png")
-const DESK_TEX: Texture2D = preload("res://art/desk_checkin.png")
-const SECURITY_TEX: Texture2D = preload("res://art/security_lane.png")
-const GATE_TEX: Texture2D = preload("res://art/gate.png")
-const WALKER_TEXTURES: Array[Texture2D] = [
+## Preloaded art. Deliberately untyped: a typed preload can fail to parse
+## while the editor is still doing its first import/scan (see economy.gd).
+const TILE = preload("res://art/ground_tile.png")
+const DESK_TEX = preload("res://art/desk_checkin.png")
+const SECURITY_TEX = preload("res://art/security_lane.png")
+const GATE_TEX = preload("res://art/gate.png")
+const WALKER_TEXTURES = [
 	preload("res://art/passenger_1.png"),
 	preload("res://art/passenger_2.png"),
 	preload("res://art/passenger_3.png"),
@@ -45,6 +47,7 @@ func _ready() -> void:
 	_build_ground()
 	_build_decor()
 	_build_buildings()
+	_build_labels()
 	_queues[&"checkin"] = _make_queue(Vector2(112, 498))
 	_queues[&"security"] = _make_queue(Vector2(322, 508))
 	_queues[&"boarding"] = _make_queue(Vector2(532, 508))
@@ -114,23 +117,40 @@ func _make_rect(pos: Vector2, size: Vector2, color: Color) -> Polygon2D:
 # --- Buildings, labels and queues ----------------------------------------------
 
 func _build_buildings() -> void:
-	_make_building(CHECKIN_POS, DESK_TEX, "Check-in")
-	_make_building(SECURITY_POS, SECURITY_TEX, "Security")
-	_make_building(GATE_POS, GATE_TEX, "Boarding")
+	_make_building(CHECKIN_POS, DESK_TEX)
+	_make_building(SECURITY_POS, SECURITY_TEX)
+	_make_building(GATE_POS, GATE_TEX)
 
 
-func _make_building(pos: Vector2, tex: Texture2D, label_text: String) -> void:
+func _make_building(pos: Vector2, tex: Texture2D) -> void:
 	var sprite := Sprite2D.new()
 	sprite.texture = tex
 	sprite.position = pos
 	add_child(sprite)
-	var label := Label2D.new()
-	label.text = label_text
-	label.font_size = 22
-	label.outline_size = 5
-	label.outline_modulate = Color(0, 0, 0, 0.85)
-	label.position = Vector2(pos.x, pos.y - float(tex.get_height()) * 0.5 - 18.0)
-	add_child(label)
+
+
+## Building name tags: plain Labels on a CanvasLayer (not Label2D — the
+## analyzer in some 4.8 states doesn't resolve it). The design size is a
+## fixed 720x1280 and canvas coords share the world's origin, so the tags
+## sit exactly over their buildings at any window size.
+func _build_labels() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	_make_label(layer, CHECKIN_POS, DESK_TEX, "Check-in")
+	_make_label(layer, SECURITY_POS, SECURITY_TEX, "Security")
+	_make_label(layer, GATE_POS, GATE_TEX, "Boarding")
+
+
+func _make_label(layer: CanvasLayer, pos: Vector2, tex: Texture2D, text: String) -> void:
+	var label := Label.new()
+	label.text = text
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.add_theme_font_size_override("font_size", 22)
+	label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	label.add_theme_constant_override("outline_size", 5)
+	label.size = Vector2(160, 28)
+	label.position = Vector2(pos.x - 80.0, pos.y - float(tex.get_height()) * 0.5 - 34.0)
+	layer.add_child(label)
 
 
 func _make_queue(origin: Vector2) -> StageQueue:
@@ -189,7 +209,7 @@ func _build_walkers() -> void:
 	for i in MAX_WALKERS:
 		var walker := PassengerWalker.new()
 		var sprite := Sprite2D.new()
-		sprite.texture = WALKER_TEXTURES[i % WALKER_TEXTURES.size()]
+		sprite.texture = WALKER_TEXTURES[i % WALKER_TEXTURES.size()] as Texture2D
 		sprite.hframes = 4
 		sprite.vframes = 1
 		walker.add_child(sprite)
@@ -209,7 +229,7 @@ func _adjust_walkers() -> void:
 		if active_count >= target:
 			break
 		if not walker.active:
-			walker.activate(WALKER_TEXTURES[randi() % WALKER_TEXTURES.size()])
+			walker.activate(WALKER_TEXTURES[randi() % WALKER_TEXTURES.size()] as Texture2D)
 			active_count += 1
 
 

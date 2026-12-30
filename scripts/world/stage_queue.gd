@@ -6,7 +6,9 @@ extends Node2D
 
 const MAX_SLOTS: int = 8
 const SLOT_STEP: Vector2 = Vector2(-20.0, 4.0) ## Per-person offset down the line.
-const TEXTURES: Array[Texture2D] = [
+## Untyped on purpose (see economy.gd): typed preloads can fail to parse
+## during the editor's first scan/import.
+const TEXTURES = [
 	preload("res://art/passenger_1.png"),
 	preload("res://art/passenger_2.png"),
 	preload("res://art/passenger_3.png"),
@@ -22,7 +24,7 @@ var _time: float = 0.0
 func _ready() -> void:
 	for i in MAX_SLOTS:
 		var slot := Sprite2D.new()
-		slot.texture = TEXTURES[i % TEXTURES.size()]
+		slot.texture = TEXTURES[i % TEXTURES.size()] as Texture2D
 		slot.hframes = 4
 		slot.frame = 0
 		slot.visible = false

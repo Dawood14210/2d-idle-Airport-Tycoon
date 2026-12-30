@@ -6,17 +6,21 @@ extends Node
 signal money_changed
 signal upgrades_changed
 
-## All tuning data, preloaded (not load()ed at runtime): the editor checks
-## these at compile time, so a missing/broken .tres fails loudly in the
-## editor instead of silently at runtime. Still tune numbers in data/*.tres.
-const CHECKIN_DATA: StageData = preload("res://data/stages/checkin.tres")
-const SECURITY_DATA: StageData = preload("res://data/stages/security.tres")
-const BOARDING_DATA: StageData = preload("res://data/stages/boarding.tres")
-const PROPELLER_DATA: PlaneData = preload("res://data/planes/propeller.tres")
-const REGIONAL_DATA: PlaneData = preload("res://data/planes/regional.tres")
-const NARROWBODY_DATA: PlaneData = preload("res://data/planes/narrowbody.tres")
-const WIDEBODY_DATA: PlaneData = preload("res://data/planes/widebody.tres")
-const SKARDU_DATA: CityData = preload("res://data/cities/skardu.tres")
+## All tuning data, preloaded (not load()ed at runtime) so the editor
+## validates the files at compile time. Still tune numbers in data/*.tres.
+## Deliberately UNTYPED: a typed preload (e.g. `: StageData`) fails to
+## parse while the editor is doing its first scan — the global class
+## cache isn't built yet, so the .tres loads script-less and the type
+## check rejects it. Plain preloads parse in every state; _load_data
+## checks the types at runtime instead.
+const CHECKIN_DATA = preload("res://data/stages/checkin.tres")
+const SECURITY_DATA = preload("res://data/stages/security.tres")
+const BOARDING_DATA = preload("res://data/stages/boarding.tres")
+const PROPELLER_DATA = preload("res://data/planes/propeller.tres")
+const REGIONAL_DATA = preload("res://data/planes/regional.tres")
+const NARROWBODY_DATA = preload("res://data/planes/narrowbody.tres")
+const WIDEBODY_DATA = preload("res://data/planes/widebody.tres")
+const SKARDU_DATA = preload("res://data/cities/skardu.tres")
 ## At these levels capacity doubles again (x2, then x4, then x8 total).
 const MILESTONE_LEVELS: Array[int] = [25, 50, 100]
 const FLEET_ID: StringName = &"fleet"
@@ -72,6 +76,8 @@ func fleet_capacity() -> float:
 	for key in _planes.keys():
 		var plane_id: StringName = StringName(key)
 		var plane: PlaneData = _planes[plane_id] as PlaneData
+		if plane == null:
+			continue # script-less data can't be summed; skip it
 		total += plane.passengers_per_sec * float(GameState.get_plane_count(plane_id))
 	return total
 
@@ -108,6 +114,8 @@ func average_fare_multiplier() -> float:
 	for key in _planes.keys():
 		var plane_id: StringName = StringName(key)
 		var plane: PlaneData = _planes[plane_id] as PlaneData
+		if plane == null:
+			continue # script-less data (see _load_data); skip it
 		var count: int = GameState.get_plane_count(plane_id)
 		plane_total += count
 		weighted += plane.fare_multiplier * float(count)
@@ -201,17 +209,24 @@ func _milestone_multiplier(level: int) -> float:
 
 
 func _load_data() -> void:
-	# Just index the preloaded constants (see the preload block at the top).
-	# preload() guarantees these are non-null, or the editor would have
-	# refused to compile this script in the first place.
-	_stages[CHECKIN_DATA.stage_id] = CHECKIN_DATA
-	_stages[SECURITY_DATA.stage_id] = SECURITY_DATA
-	_stages[BOARDING_DATA.stage_id] = BOARDING_DATA
-	_planes[PROPELLER_DATA.plane_id] = PROPELLER_DATA
-	_planes[REGIONAL_DATA.plane_id] = REGIONAL_DATA
-	_planes[NARROWBODY_DATA.plane_id] = NARROWBODY_DATA
-	_planes[WIDEBODY_DATA.plane_id] = WIDEBODY_DATA
-	_base_fare = SKARDU_DATA.base_fare
+	# Index the preloaded constants by their stable ids. The ids must match
+	# the id fields in data/*.tres (e.g. stage_id = &"checkin").
+	if not (CHECKIN_DATA is StageData):
+		# Tuning data loaded without its script (editor was still mid-scan
+		# when this ran). Say so once; consumers guard against the nulls.
+		var message: String = "Economy: tuning data did not load with its scripts."
+		message += " If the editor just finished importing/scanning,"
+		message += " reopen the project and run again."
+		push_error(message)
+	_stages[&"checkin"] = CHECKIN_DATA
+	_stages[&"security"] = SECURITY_DATA
+	_stages[&"boarding"] = BOARDING_DATA
+	_planes[&"propeller"] = PROPELLER_DATA
+	_planes[&"regional"] = REGIONAL_DATA
+	_planes[&"narrowbody"] = NARROWBODY_DATA
+	_planes[&"widebody"] = WIDEBODY_DATA
+	if SKARDU_DATA is CityData:
+		_base_fare = SKARDU_DATA.base_fare
 
 
 ## 950 -> "950", 1234 -> "1.2K", 3400000 -> "3.4M". Every label uses this.
