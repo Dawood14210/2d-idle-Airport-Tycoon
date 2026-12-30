@@ -210,25 +210,83 @@ func _milestone_multiplier(level: int) -> float:
 
 func _load_data() -> void:
 	# Index the preloaded tuning data by stable ids (must match the id
-	# fields in data/*.tres). The _*_data_from() helpers normalize each
-	# preload into a properly-typed object (see their comment for why).
-	var checkin_data: StageData = _stage_data_from(CHECKIN_DATA)
-	_stages[&"checkin"] = checkin_data
-	if checkin_data == null:
-		# Values didn't survive loading at all. Say so once, clearly.
-		var message: String = "Economy: tuning data in data/*.tres could not be read."
-		message += " If the editor just finished importing/scanning,"
-		message += " reopen the project and run again."
-		push_error(message)
-	_stages[&"security"] = _stage_data_from(SECURITY_DATA)
-	_stages[&"boarding"] = _stage_data_from(BOARDING_DATA)
-	_planes[&"propeller"] = _plane_data_from(PROPELLER_DATA)
-	_planes[&"regional"] = _plane_data_from(REGIONAL_DATA)
-	_planes[&"narrowbody"] = _plane_data_from(NARROWBODY_DATA)
-	_planes[&"widebody"] = _plane_data_from(WIDEBODY_DATA)
+	# fields in data/*.tres). The _*_or_default() helpers normalize each
+	# preload into a properly-typed object (see _stage_data_from for why),
+	# falling back to built-in spec defaults (+ warning) if a file is
+	# unreadable — the .tres stays authoritative whenever it loads.
+	_stages[&"checkin"] = _stage_or_default(&"checkin", CHECKIN_DATA)
+	_stages[&"security"] = _stage_or_default(&"security", SECURITY_DATA)
+	_stages[&"boarding"] = _stage_or_default(&"boarding", BOARDING_DATA)
+	_planes[&"propeller"] = _plane_or_default(&"propeller", PROPELLER_DATA)
+	_planes[&"regional"] = _plane_or_default(&"regional", REGIONAL_DATA)
+	_planes[&"narrowbody"] = _plane_or_default(&"narrowbody", NARROWBODY_DATA)
+	_planes[&"widebody"] = _plane_or_default(&"widebody", WIDEBODY_DATA)
 	var skardu_data: CityData = _city_data_from(SKARDU_DATA)
 	if skardu_data != null:
 		_base_fare = skardu_data.base_fare
+
+
+## _stage_data_from, or built-in spec defaults (+ warning) if unreadable.
+## Emergency net only: on a healthy setup the .tres always loads and this
+## never triggers. (Seen on 4.8 when the editor's .godot caches were built
+## mid-scan: delete the .godot folder and reopen to heal it for good.)
+func _stage_or_default(stage_id: StringName, res: Resource) -> StageData:
+	var data: StageData = _stage_data_from(res)
+	if data != null:
+		return data
+	push_warning("Economy: stage '%s' unreadable - using built-in defaults." % String(stage_id))
+	data = StageData.new()
+	data.stage_id = stage_id
+	data.cost_growth = 1.15
+	match stage_id:
+		&"security":
+			data.display_name = "Security"
+			data.base_rate = 0.4
+			data.base_cost = 40.0
+		&"boarding":
+			data.display_name = "Boarding"
+			data.base_rate = 0.6
+			data.base_cost = 60.0
+		_:
+			data.display_name = "Check-in"
+			data.base_rate = 0.5
+			data.base_cost = 15.0
+	return data
+
+
+## _plane_data_from, or built-in spec defaults (+ warning) if unreadable.
+## Texture stays null in defaults (plane.gd preloads the art directly);
+## Stage 3's fleet code will revisit this.
+func _plane_or_default(plane_id: StringName, res: Resource) -> PlaneData:
+	var data: PlaneData = _plane_data_from(res)
+	if data != null:
+		return data
+	push_warning("Economy: plane '%s' unreadable - using built-in defaults." % String(plane_id))
+	data = PlaneData.new()
+	data.plane_id = plane_id
+	match plane_id:
+		&"regional":
+			data.display_name = "Regional Jet"
+			data.passengers_per_sec = 0.8
+			data.fare_multiplier = 2.0
+			data.price = 5000.0
+		&"narrowbody":
+			data.display_name = "Narrow-body"
+			data.passengers_per_sec = 1.5
+			data.fare_multiplier = 4.0
+			data.price = 100000.0
+		&"widebody":
+			data.display_name = "Wide-body"
+			data.passengers_per_sec = 2.0
+			data.fare_multiplier = 8.0
+			data.price = 2000000.0
+			data.needs_second_runway = true
+		_:
+			data.display_name = "Propeller"
+			data.passengers_per_sec = 0.5
+			data.fare_multiplier = 1.0
+			data.price = 250.0
+	return data
 
 
 ## Normalizes a preloaded stage .tres into a StageData.
