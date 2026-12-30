@@ -13,6 +13,8 @@ const TILE = preload("res://art/ground_tile.png")
 const DESK_TEX = preload("res://art/desk_checkin.png")
 const SECURITY_TEX = preload("res://art/security_lane.png")
 const GATE_TEX = preload("res://art/gate.png")
+const CAFE_TEX = preload("res://art/cafe.png")
+const TOWER_TEX = preload("res://art/tower.png")
 const WALKER_TEXTURES = [
 	preload("res://art/passenger_1.png"),
 	preload("res://art/passenger_2.png"),
@@ -25,10 +27,12 @@ const COLS: int = 45 # 720 / 16 — ground covers the whole portrait screen
 const ROWS: int = 80 # 1280 / 16
 const MAX_WALKERS: int = 48
 const POOL_INTERVAL: float = 0.3 # seconds between queue/walker refreshes
-const BUILDING_Y: float = 470.0
-const CHECKIN_POS: Vector2 = Vector2(150, BUILDING_Y)
-const SECURITY_POS: Vector2 = Vector2(360, BUILDING_Y)
-const GATE_POS: Vector2 = Vector2(570, BUILDING_Y)
+## Buildings anchor at their bottom-center (their feet sit on this line).
+const CHECKIN_POS: Vector2 = Vector2(150, 486)
+const SECURITY_POS: Vector2 = Vector2(360, 494)
+const GATE_POS: Vector2 = Vector2(570, 494)
+const CAFE_POS: Vector2 = Vector2(660, 494)
+const TOWER_POS: Vector2 = Vector2(52, 494)
 ## Where planes park: two rows of four stands on the apron (Stage 3).
 ## Only as many are used as there are owned planes (capped at 8 shown).
 # Upper row first: the first planes bought are the ones most likely to be
@@ -43,7 +47,7 @@ const MANAGER_OFFSETS: Dictionary = {
 	&"boarding": Vector2(606, 494),
 	&"fleet": Vector2(148, 714),
 }
-const TAP_RADIUS: float = 16.0
+const TAP_RADIUS: float = 18.0
 const MARKER_POSITIONS: Dictionary = {
 	&"checkin": Vector2(150, 398),
 	&"security": Vector2(360, 384),
@@ -62,6 +66,7 @@ var _pool_timer: float = 0.0
 
 
 func _ready() -> void:
+	y_sort_enabled = true # things lower on screen draw in front
 	_build_ground()
 	_build_decor()
 	_build_buildings()
@@ -163,15 +168,18 @@ func _make_rect(pos: Vector2, size: Vector2, color: Color) -> Polygon2D:
 # --- Buildings, labels and queues ----------------------------------------------
 
 func _build_buildings() -> void:
+	_make_building(TOWER_POS, TOWER_TEX)
 	_make_building(CHECKIN_POS, DESK_TEX)
 	_make_building(SECURITY_POS, SECURITY_TEX)
 	_make_building(GATE_POS, GATE_TEX)
+	_make_building(CAFE_POS, CAFE_TEX) # decorative until Stage 4
 
 
 func _make_building(pos: Vector2, tex: Texture2D) -> void:
 	var sprite := Sprite2D.new()
 	sprite.texture = tex
-	sprite.position = pos
+	sprite.centered = false # origin top-left; we place by bottom-center
+	sprite.position = pos - Vector2(float(tex.get_width()) * 0.5, float(tex.get_height()))
 	add_child(sprite)
 
 
@@ -185,6 +193,8 @@ func _build_labels() -> void:
 	_make_label(layer, CHECKIN_POS, DESK_TEX, "Check-in")
 	_make_label(layer, SECURITY_POS, SECURITY_TEX, "Security")
 	_make_label(layer, GATE_POS, GATE_TEX, "Boarding")
+	_make_label(layer, CAFE_POS, CAFE_TEX, "Cafe")
+	_make_label(layer, TOWER_POS, TOWER_TEX, "Tower")
 
 
 func _make_label(layer: CanvasLayer, pos: Vector2, tex: Texture2D, text: String) -> void:
@@ -195,7 +205,7 @@ func _make_label(layer: CanvasLayer, pos: Vector2, tex: Texture2D, text: String)
 	label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
 	label.add_theme_constant_override("outline_size", 5)
 	label.size = Vector2(160, 28)
-	label.position = Vector2(pos.x - 80.0, pos.y - float(tex.get_height()) * 0.5 - 34.0)
+	label.position = Vector2(pos.x - 80.0, pos.y - float(tex.get_height()) - 36.0)
 	layer.add_child(label)
 
 
@@ -239,14 +249,14 @@ func _build_walkers() -> void:
 	var path := Path2D.new()
 	var curve := Curve2D.new()
 	var points: Array[Vector2] = [
-		Vector2(-20, 600), # entrance, off the left edge
-		Vector2(90, 560),
-		Vector2(170, 528), # past check-in
-		Vector2(300, 552),
-		Vector2(390, 528), # past security
-		Vector2(510, 552),
-		Vector2(585, 590),
-		Vector2(612, 652), # arrive at the plane stand and "board"
+		Vector2(-20, 606), # entrance, off the left edge
+		Vector2(90, 566),
+		Vector2(170, 534), # past check-in
+		Vector2(300, 558),
+		Vector2(390, 534), # past security
+		Vector2(510, 558),
+		Vector2(585, 596),
+		Vector2(612, 658), # arrive at the plane stand and "board"
 	]
 	for point in points:
 		curve.add_point(point)
@@ -312,7 +322,10 @@ func _build_managers() -> void:
 		var sprite := Sprite2D.new()
 		sprite.texture = WALKER_TEXTURES[3] as Texture2D # gold-tinted manager figure
 		sprite.modulate = Color(1.0, 0.85, 0.35)
-		sprite.scale = Vector2(1.4, 1.4)
+		sprite.hframes = 4
+		sprite.frame = 0 # standing figure: single frame, not the whole strip
+		sprite.offset = Vector2(0.0, -8.0) # origin at the feet (bottom-center)
+		sprite.scale = Vector2(2, 2) # whole-number scale only
 		sprite.position = MANAGER_OFFSETS[stage_id] as Vector2
 		sprite.visible = false
 		add_child(sprite)

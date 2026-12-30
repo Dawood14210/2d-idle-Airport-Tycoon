@@ -26,7 +26,8 @@ func _ready() -> void:
 		var slot := Sprite2D.new()
 		slot.texture = TEXTURES[i % TEXTURES.size()] as Texture2D
 		slot.hframes = 4
-		slot.frame = 0
+		slot.frame = 0 # standing passengers show frame 0
+		slot.offset = Vector2(0.0, -8.0) # origin at the feet (bottom-center)
 		slot.visible = false
 		add_child(slot)
 		_slots.append(slot)
@@ -51,6 +52,6 @@ func _process(delta: float) -> void:
 ## True if a tap at this world point lands on someone standing here.
 func hit_test(point: Vector2) -> bool:
 	for slot in _slots:
-		if slot.visible and slot.global_position.distance_to(point) <= 12.0:
+		if slot.visible and slot.global_position.distance_to(point) <= 16.0:
 			return true
 	return false

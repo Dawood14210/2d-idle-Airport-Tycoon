@@ -3,7 +3,8 @@ extends Sprite2D
 ## One plane of the fleet (decoration — income comes from Economy).
 ## airport_view spawns one of these per owned plane, each with its own
 ## stand_pos. Loops: parked -> taxi to runway -> take-off -> landing
-## roll-out -> taxi back. The art faces right, so it never flies backwards.
+## roll-out -> taxi back. The art is drawn diagonally (nose down-right):
+## NEVER rotate the sprite; flip_h when heading left instead.
 
 const TAXI_POS: Vector2 = Vector2(648, 788)
 const TAKEOFF_POS: Vector2 = Vector2(900, 545)
@@ -43,6 +44,7 @@ func _run_cycle() -> void:
 
 
 func _fly_to(target: Vector2, duration: float) -> void:
+	flip_h = target.x < position.x # diagonal art: flip when heading left
 	var tween: Tween = create_tween()
 	tween.tween_property(self, "position", target, duration) \
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
@@ -50,23 +52,18 @@ func _fly_to(target: Vector2, duration: float) -> void:
 
 
 func _takeoff() -> void:
+	flip_h = false # climbing away to the right; nose-down-right art fits
 	var tween: Tween = create_tween()
-	tween.set_parallel(true)
 	tween.tween_property(self, "position", TAKEOFF_POS, 1.7) \
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tween.tween_property(self, "rotation", deg_to_rad(-9.0), 1.7) # nose up
 	await tween.finished
-	rotation = 0.0
 
 
 func _landing() -> void:
-	position = APPROACH_POS
-	rotation = deg_to_rad(8.0) # nose down on approach
+	position = APPROACH_POS # off-screen top-left; diagonal nose-down-right approach
+	flip_h = false
 	var approach: Tween = create_tween()
-	approach.set_parallel(true)
 	approach.tween_property(self, "position", TOUCHDOWN_POS, 1.8) \
-		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	approach.tween_property(self, "rotation", 0.0, 1.8) \
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	await approach.finished
 	await _fly_to(ROLLOUT_POS, 1.6) # roll out and slow down
