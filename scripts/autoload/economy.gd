@@ -211,7 +211,11 @@ func _milestone_multiplier(level: int) -> float:
 func _load_data() -> void:
 	# Index the preloaded constants by their stable ids. The ids must match
 	# the id fields in data/*.tres (e.g. stage_id = &"checkin").
-	if not (CHECKIN_DATA is StageData):
+	# NOTE: cast with `as`, never `is`, on the preload consts — in 4.8 the
+	# analyzer resolves preloads at parse time and hard-errors on `is`
+	# checks it deems impossible during the editor's first scan.
+	var checkin_data: StageData = CHECKIN_DATA as StageData
+	if checkin_data == null:
 		# Tuning data loaded without its script (editor was still mid-scan
 		# when this ran). Say so once; consumers guard against the nulls.
 		var message: String = "Economy: tuning data did not load with its scripts."
@@ -225,8 +229,9 @@ func _load_data() -> void:
 	_planes[&"regional"] = REGIONAL_DATA
 	_planes[&"narrowbody"] = NARROWBODY_DATA
 	_planes[&"widebody"] = WIDEBODY_DATA
-	if SKARDU_DATA is CityData:
-		_base_fare = SKARDU_DATA.base_fare
+	var skardu_data: CityData = SKARDU_DATA as CityData
+	if skardu_data != null:
+		_base_fare = skardu_data.base_fare
 
 
 ## 950 -> "950", 1234 -> "1.2K", 3400000 -> "3.4M". Every label uses this.
