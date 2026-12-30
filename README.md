@@ -10,8 +10,10 @@ it. Passengers on screen are decoration — income never depends on them.
 
 ## Run it
 
-1. Open `project.godot` in Godot 4.3+ (first open imports everything).
+1. Open `project.godot` in Godot 4.8 (first open imports everything — wait for the import bar to finish before running).
 2. Press **F5** (run) or **F6** (run this scene).
+
+> Upgrading Godot versions? If the game ever reports missing data files on first run, close the editor, delete the `.godot/` folder, reopen, and let it re-import.
 
 No plugins, no paid assets. Art comes from `res://art/` as PNGs so they can
 be swapped without code changes (Stage 2).

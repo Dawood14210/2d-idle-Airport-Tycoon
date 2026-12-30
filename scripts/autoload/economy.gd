@@ -6,18 +6,17 @@ extends Node
 signal money_changed
 signal upgrades_changed
 
-const STAGE_PATHS: Array[String] = [
-	"res://data/stages/checkin.tres",
-	"res://data/stages/security.tres",
-	"res://data/stages/boarding.tres",
-]
-const PLANE_PATHS: Array[String] = [
-	"res://data/planes/propeller.tres",
-	"res://data/planes/regional.tres",
-	"res://data/planes/narrowbody.tres",
-	"res://data/planes/widebody.tres",
-]
-const CITY_PATH: String = "res://data/cities/skardu.tres"
+## All tuning data, preloaded (not load()ed at runtime): the editor checks
+## these at compile time, so a missing/broken .tres fails loudly in the
+## editor instead of silently at runtime. Still tune numbers in data/*.tres.
+const CHECKIN_DATA: StageData = preload("res://data/stages/checkin.tres")
+const SECURITY_DATA: StageData = preload("res://data/stages/security.tres")
+const BOARDING_DATA: StageData = preload("res://data/stages/boarding.tres")
+const PROPELLER_DATA: PlaneData = preload("res://data/planes/propeller.tres")
+const REGIONAL_DATA: PlaneData = preload("res://data/planes/regional.tres")
+const NARROWBODY_DATA: PlaneData = preload("res://data/planes/narrowbody.tres")
+const WIDEBODY_DATA: PlaneData = preload("res://data/planes/widebody.tres")
+const SKARDU_DATA: CityData = preload("res://data/cities/skardu.tres")
 ## At these levels capacity doubles again (x2, then x4, then x8 total).
 const MILESTONE_LEVELS: Array[int] = [25, 50, 100]
 const FLEET_ID: StringName = &"fleet"
@@ -56,6 +55,10 @@ func _on_upgrades_changed() -> void:
 ## capacity = base_rate * level, doubled at each milestone level.
 func capacity_at_level(stage_id: StringName, level: int) -> float:
 	var data: StageData = get_stage_data(stage_id)
+	if data == null:
+		# Should be impossible (data is preloaded), but never crash on it:
+		# 0.0 capacity ($0 income) beats a Nil error.
+		return 0.0
 	return data.base_rate * float(level) * _milestone_multiplier(level)
 
 
@@ -98,17 +101,19 @@ func bottleneck_stage() -> StringName:
 
 ## Average fare multiplier across the whole fleet (1 propeller = x1).
 func average_fare_multiplier() -> float:
-	var total_planes: int = 0
+	# Named plane_total, not total_planes: that would shadow the
+	# total_planes() function below (Godot warns about shadowing).
+	var plane_total: int = 0
 	var weighted: float = 0.0
 	for key in _planes.keys():
 		var plane_id: StringName = StringName(key)
 		var plane: PlaneData = _planes[plane_id] as PlaneData
 		var count: int = GameState.get_plane_count(plane_id)
-		total_planes += count
+		plane_total += count
 		weighted += plane.fare_multiplier * float(count)
-	if total_planes == 0:
+	if plane_total == 0:
 		return 1.0
-	return weighted / float(total_planes)
+	return weighted / float(plane_total)
 
 
 ## fare = base_fare x average plane multiplier.
@@ -131,6 +136,8 @@ func income_per_second() -> float:
 ## cost = base_cost x growth ^ (current_level - 1). Level 1 pays base_cost.
 func upgrade_cost(stage_id: StringName) -> float:
 	var data: StageData = get_stage_data(stage_id)
+	if data == null:
+		return 0.0 # see capacity_at_level: missing data must never crash
 	var levels_bought: int = GameState.get_level(stage_id) - 1
 	return data.base_cost * pow(data.cost_growth, float(levels_bought))
 
@@ -153,6 +160,8 @@ func try_upgrade(stage_id: StringName) -> bool:
 # --- Accessors for the UI ------------------------------------------------------
 
 func get_stage_data(stage_id: StringName) -> StageData:
+	# Preloaded data (_load_data) guarantees a hit for real stage ids.
+	# The null guards in callers cover anything unexpected.
 	return _stages.get(stage_id) as StageData
 
 
@@ -167,7 +176,10 @@ func stage_ids() -> Array[StringName]:
 func stage_display_name(stage_id: StringName) -> String:
 	if stage_id == FLEET_ID:
 		return "Fleet"
-	return get_stage_data(stage_id).display_name
+	var data: StageData = get_stage_data(stage_id)
+	if data == null:
+		return String(stage_id) # show the raw id rather than crash
+	return data.display_name
 
 
 func total_planes() -> int:
@@ -189,21 +201,24 @@ func _milestone_multiplier(level: int) -> float:
 
 
 func _load_data() -> void:
-	for i in STAGE_PATHS.size():
-		var data: StageData = load(STAGE_PATHS[i]) as StageData
-		if data != null:
-			_stages[data.stage_id] = data
-	for i in PLANE_PATHS.size():
-		var plane: PlaneData = load(PLANE_PATHS[i]) as PlaneData
-		if plane != null:
-			_planes[plane.plane_id] = plane
-	var city: CityData = load(CITY_PATH) as CityData
-	if city != null:
-		_base_fare = city.base_fare
+	# Just index the preloaded constants (see the preload block at the top).
+	# preload() guarantees these are non-null, or the editor would have
+	# refused to compile this script in the first place.
+	_stages[CHECKIN_DATA.stage_id] = CHECKIN_DATA
+	_stages[SECURITY_DATA.stage_id] = SECURITY_DATA
+	_stages[BOARDING_DATA.stage_id] = BOARDING_DATA
+	_planes[PROPELLER_DATA.plane_id] = PROPELLER_DATA
+	_planes[REGIONAL_DATA.plane_id] = REGIONAL_DATA
+	_planes[NARROWBODY_DATA.plane_id] = NARROWBODY_DATA
+	_planes[WIDEBODY_DATA.plane_id] = WIDEBODY_DATA
+	_base_fare = SKARDU_DATA.base_fare
 
 
 ## 950 -> "950", 1234 -> "1.2K", 3400000 -> "3.4M". Every label uses this.
-static func format_amount(amount: float) -> String:
+## Not static on purpose: the HUD calls it on the Economy autoload instance,
+## and Godot 4.4+ warns (STATIC_CALLED_ON_INSTANCE) when a static function
+## is called through an instance.
+func format_amount(amount: float) -> String:
 	var value: float = absf(amount)
 	var units: Array[String] = ["", "K", "M", "B", "T", "Qa", "Qi"]
 	var unit_index: int = 0

@@ -38,6 +38,12 @@ func _refresh() -> void:
 		var stage_id: StringName = Economy.stage_ids()[i]
 		var button: Button = _buttons[stage_id] as Button
 		var data: StageData = Economy.get_stage_data(stage_id)
+		if data == null:
+			# Economy already printed the reason in Output. Show that on the
+			# button instead of dereferencing null and crashing the HUD.
+			button.text = "%s  (data missing - see Output)" % String(stage_id)
+			button.disabled = true
+			continue
 		var level: int = GameState.get_level(stage_id)
 		var now_cap: float = Economy.capacity_at_level(stage_id, level)
 		var next_cap: float = Economy.capacity_at_level(stage_id, level + 1)
