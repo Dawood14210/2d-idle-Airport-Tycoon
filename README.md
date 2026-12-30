@@ -73,9 +73,11 @@ GameState --levels/fleet--> Economy --signals--> main_ui.gd (labels/buttons)
 
 - [x] **Stage 1 — Economy only:** four stages, upgrade buttons, money/income
   labels. *(current)*
-- [ ] **Stage 2 — Visible airport:** queues, walking passengers, one plane,
+- [x] **Stage 2 — Visible airport:** queues, walking passengers, one plane,
   bottleneck marker.
-- [ ] **Stage 3 — Idle:** planes & stands, managers, saving, offline earnings.
+- [x] **Stage 3 — Idle:** planes & stands, managers, saving, offline earnings.
+  Tabs.Upgrades/Fleet/Staff; tap passengers for a fare (max 5/s);
+  JSON save every 15s; offline earnings 50% rate, max 2h.
 - [ ] **Stage 4 — Content:** cafe, baggage belt, control tower, second
   runway, rush-hour event.
 - [ ] **Stage 5 — Prestige & polish:** stars, Islamabad, sounds, Android

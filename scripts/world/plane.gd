@@ -1,36 +1,45 @@
 class_name AirportPlane
 extends Sprite2D
-## The single Stage-2 plane (decoration — income comes from Economy).
-## Loops: parked at the stand -> taxi to runway -> take-off -> landing
+## One plane of the fleet (decoration — income comes from Economy).
+## airport_view spawns one of these per owned plane, each with its own
+## stand_pos. Loops: parked -> taxi to runway -> take-off -> landing
 ## roll-out -> taxi back. The art faces right, so it never flies backwards.
-## Stage 3 replaces this with one plane per owned aircraft.
 
-const STAND_POS: Vector2 = Vector2(606, 678)
 const TAXI_POS: Vector2 = Vector2(648, 788)
 const TAKEOFF_POS: Vector2 = Vector2(900, 545)
 const APPROACH_POS: Vector2 = Vector2(-90, 330)
 const TOUCHDOWN_POS: Vector2 = Vector2(250, 784)
 const ROLLOUT_POS: Vector2 = Vector2(520, 788)
 
+## Which plane type this is (set by airport_view before adding to tree).
+var plane_id: StringName = &"propeller"
+## Parking spot on the apron (set by airport_view before adding).
+var stand_pos: Vector2 = Vector2(150, 688)
+## Seconds to wait before the first take-off (staggers the fleet).
+var initial_delay: float = 0.0
+
 
 func _ready() -> void:
-	var data: PlaneData = Economy.get_plane_data(&"propeller")
+	var data: PlaneData = Economy.get_plane_data(plane_id)
 	if data != null and data.texture != null:
 		texture = data.texture
 	else:
-		texture = preload("res://art/plane_propeller.png")
-	position = STAND_POS
+		# Fallback: conventional art path (also covers missing data).
+		texture = load("res://art/plane_%s.png" % String(plane_id)) as Texture2D
+	position = stand_pos
 	_run_cycle()
 
 
 func _run_cycle() -> void:
+	if initial_delay > 0.0:
+		await get_tree().create_timer(initial_delay).timeout
 	while true:
-		await get_tree().create_timer(3.0).timeout # parked: boarding
+		await get_tree().create_timer(randf_range(2.5, 4.0)).timeout
 		await _fly_to(TAXI_POS, 1.1) # taxi down to the runway
 		await _takeoff()
-		await get_tree().create_timer(1.2).timeout # empty sky for a moment
+		await get_tree().create_timer(randf_range(0.9, 1.6)).timeout
 		await _landing()
-		await _fly_to(STAND_POS, 1.3) # taxi back to the stand
+		await _fly_to(stand_pos, 1.3) # taxi back to the stand
 
 
 func _fly_to(target: Vector2, duration: float) -> void:

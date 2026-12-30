@@ -46,3 +46,11 @@ func _process(delta: float) -> void:
 		var base: Vector2 = SLOT_STEP * float(i)
 		base.y += sin(_time * 2.0 + float(i) * 1.3) * 1.2 # gentle idle bob
 		_slots[i].position = base
+
+
+## True if a tap at this world point lands on someone standing here.
+func hit_test(point: Vector2) -> bool:
+	for slot in _slots:
+		if slot.visible and slot.global_position.distance_to(point) <= 12.0:
+			return true
+	return false

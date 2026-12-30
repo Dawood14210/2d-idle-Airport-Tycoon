@@ -14,3 +14,5 @@ extends Resource
 ## Upgrade price multiplier per level already bought:
 ## cost = base_cost * cost_growth ^ (current_level - 1)
 @export var cost_growth: float = 1.15
+## Price of this stage's manager, who doubles its capacity (Stage 3).
+@export var manager_cost: float = 1000.0

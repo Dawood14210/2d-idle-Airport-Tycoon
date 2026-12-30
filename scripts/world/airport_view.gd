@@ -1,6 +1,7 @@
 extends Node2D
-## Stage 2 airport scene: ground, runway, buildings, queues, walking
-## passengers, one plane and the red bottleneck marker.
+## Stage 3 airport scene: ground, runway, buildings, queues, walking
+## passengers, the visible fleet at its stands, manager figures, tap
+## interaction and the red bottleneck marker.
 ## Everything here is DECORATION. Income comes only from the Economy
 ## autoload; queue lengths and walker counts merely mirror its numbers
 ## so the player can SEE where the jam is. Built in code (like the HUD)
@@ -28,6 +29,21 @@ const BUILDING_Y: float = 470.0
 const CHECKIN_POS: Vector2 = Vector2(150, BUILDING_Y)
 const SECURITY_POS: Vector2 = Vector2(360, BUILDING_Y)
 const GATE_POS: Vector2 = Vector2(570, BUILDING_Y)
+## Where planes park: two rows of four stands on the apron (Stage 3).
+## Only as many are used as there are owned planes (capped at 8 shown).
+# Upper row first: the first planes bought are the ones most likely to be
+# visible above the bottom UI panel.
+const STAND_POSITIONS: Array[Vector2] = [
+	Vector2(104, 604), Vector2(250, 604), Vector2(396, 604), Vector2(542, 604),
+	Vector2(104, 688), Vector2(250, 688), Vector2(396, 688), Vector2(542, 688),
+]
+const MANAGER_OFFSETS: Dictionary = {
+	&"checkin": Vector2(186, 490),
+	&"security": Vector2(396, 494),
+	&"boarding": Vector2(606, 494),
+	&"fleet": Vector2(148, 714),
+}
+const TAP_RADIUS: float = 16.0
 const MARKER_POSITIONS: Dictionary = {
 	&"checkin": Vector2(150, 398),
 	&"security": Vector2(360, 384),
@@ -36,8 +52,10 @@ const MARKER_POSITIONS: Dictionary = {
 
 var _queues: Dictionary = {} # StringName -> StageQueue
 var _walkers: Array[PassengerWalker] = []
-var _plane: Sprite2D
+var _plane_nodes: Array[AirportPlane] = [] # visual fleet, rebuilt on purchase
 var _marker: Polygon2D
+var _manager_nodes: Dictionary = {} # StringName -> Sprite2D
+var _fleet_signature: int = -1 # total planes last rebuilt for (-1 = never)
 var _bottleneck: StringName = &"checkin"
 var _time: float = 0.0
 var _pool_timer: float = 0.0
@@ -52,7 +70,8 @@ func _ready() -> void:
 	_queues[&"security"] = _make_queue(Vector2(322, 508))
 	_queues[&"boarding"] = _make_queue(Vector2(532, 508))
 	_build_walkers()
-	_build_plane()
+	_rebuild_fleet()
+	_build_managers()
 	_build_marker()
 	_bottleneck = Economy.bottleneck_stage()
 	Economy.upgrades_changed.connect(_on_upgrades_changed)
@@ -72,6 +91,33 @@ func _process(delta: float) -> void:
 
 func _on_upgrades_changed() -> void:
 	_bottleneck = Economy.bottleneck_stage()
+	_rebuild_fleet()
+	_refresh_manager_visibility()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	# Tap a passenger (mouse click or touch) to earn one fare — spec §8.
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
+			_try_tap_at(get_global_mouse_position())
+	elif event is InputEventScreenTouch:
+		var st := event as InputEventScreenTouch
+		if st.pressed:
+			var world_point: Vector2 = get_global_transform_with_canvas().affine_inverse() * st.position
+			_try_tap_at(world_point)
+
+
+func _try_tap_at(point: Vector2) -> void:
+	for queue_value in _queues.values():
+		var queue := queue_value as StageQueue
+		if queue != null and queue.hit_test(point):
+			Economy.try_tap()
+			return
+	for walker in _walkers:
+		if walker.active and walker.global_position.distance_to(point) <= TAP_RADIUS:
+			Economy.try_tap()
+			return
 
 
 # --- Ground (TileMapLayer) -----------------------------------------------------
@@ -235,9 +281,50 @@ func _adjust_walkers() -> void:
 
 # --- Plane and bottleneck marker -----------------------------------------------
 
-func _build_plane() -> void:
-	_plane = AirportPlane.new()
-	add_child(_plane)
+## Rebuilds the visual fleet: one plane sprite per owned plane (max 8
+## shown), parked at consecutive stands, take-offs staggered.
+func _rebuild_fleet() -> void:
+	# Only rebuild when the plane COUNT changed; a stage upgrade shouldn't
+	# restart every plane's take-off cycle.
+	var signature: int = GameState.total_plane_count()
+	if signature == _fleet_signature:
+		return
+	_fleet_signature = signature
+	for plane in _plane_nodes:
+		plane.queue_free()
+	_plane_nodes.clear()
+	var index: int = 0
+	for plane_id in Economy.plane_ids():
+		for i in GameState.get_plane_count(plane_id):
+			if index >= STAND_POSITIONS.size():
+				return
+			var plane := AirportPlane.new()
+			plane.plane_id = plane_id
+			plane.stand_pos = STAND_POSITIONS[index]
+			plane.initial_delay = float(index) * 0.7
+			add_child(plane)
+			_plane_nodes.append(plane)
+			index += 1
+
+
+func _build_managers() -> void:
+	for stage_id in MANAGER_OFFSETS.keys():
+		var sprite := Sprite2D.new()
+		sprite.texture = WALKER_TEXTURES[3] as Texture2D # gold-tinted manager figure
+		sprite.modulate = Color(1.0, 0.85, 0.35)
+		sprite.scale = Vector2(1.4, 1.4)
+		sprite.position = MANAGER_OFFSETS[stage_id] as Vector2
+		sprite.visible = false
+		add_child(sprite)
+		_manager_nodes[stage_id] = sprite
+	_refresh_manager_visibility()
+
+
+func _refresh_manager_visibility() -> void:
+	for stage_id in _manager_nodes.keys():
+		var sprite := _manager_nodes[stage_id] as Sprite2D
+		if sprite != null:
+			sprite.visible = GameState.has_manager(stage_id)
 
 
 func _build_marker() -> void:
@@ -250,7 +337,10 @@ func _build_marker() -> void:
 func _update_marker() -> void:
 	var base_pos: Vector2
 	if _bottleneck == &"fleet":
-		base_pos = _plane.position + Vector2(0, -66) # rides above the plane
+		var anchor: Vector2 = STAND_POSITIONS[0]
+		if not _plane_nodes.is_empty():
+			anchor = _plane_nodes[0].position
+		base_pos = anchor + Vector2(0, -66) # rides above the first plane
 	else:
 		base_pos = MARKER_POSITIONS.get(_bottleneck, Vector2(360, 400))
 	_marker.position = base_pos + Vector2(0.0, sin(_time * 4.0) * 5.0)

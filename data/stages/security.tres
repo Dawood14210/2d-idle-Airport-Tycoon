@@ -8,3 +8,4 @@ display_name = "Security"
 base_rate = 0.4
 base_cost = 40.0
 cost_growth = 1.15
+manager_cost = 2500.0

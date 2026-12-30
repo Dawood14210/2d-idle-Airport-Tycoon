@@ -24,6 +24,9 @@ const SKARDU_DATA = preload("res://data/cities/skardu.tres")
 ## At these levels capacity doubles again (x2, then x4, then x8 total).
 const MILESTONE_LEVELS: Array[int] = [25, 50, 100]
 const FLEET_ID: StringName = &"fleet"
+## Fleet manager price. The fleet has no StageData of its own, so this one
+## number lives here instead of in a .tres (tune it alongside the rest).
+const FLEET_MANAGER_COST: float = 10000.0
 
 var money: float = 0.0
 ## Total earned. Prestige stars (Stage 5) are calculated from this,
@@ -33,13 +36,19 @@ var lifetime_earnings: float = 0.0
 var _stages: Dictionary = {} # StringName -> StageData
 var _planes: Dictionary = {} # StringName -> PlaneData
 var _stage_ids: Array[StringName] = [&"checkin", &"security", &"boarding"]
+var _plane_ids: Array[StringName] = [&"propeller", &"regional", &"narrowbody", &"widebody"]
 var _base_fare: float = 5.0
+## Tap-a-passenger rate limit: at most 5 taps per second (fixed window).
+var _tap_window_start_ms: int = 0
+var _taps_this_second: int = 0
 
 
 func _ready() -> void:
 	_load_data()
 	GameState.levels_changed.connect(_on_upgrades_changed)
 	GameState.fleet_changed.connect(_on_upgrades_changed)
+	GameState.stands_changed.connect(_on_upgrades_changed)
+	GameState.managers_changed.connect(_on_upgrades_changed)
 
 
 func _process(delta: float) -> void:
@@ -83,10 +92,23 @@ func fleet_capacity() -> float:
 
 
 ## One door for all four stages, so the bottleneck check stays simple.
+## A hired manager doubles its stage's capacity (Stage 3).
 func capacity_of(stage_id: StringName) -> float:
+	var capacity: float = fleet_capacity() if stage_id == FLEET_ID else stage_capacity(stage_id)
+	if GameState.has_manager(stage_id):
+		capacity *= 2.0
+	return capacity
+
+
+## Manager price: $1,000 / $2,500 / $5,000 per stage (in the .tres files),
+## $10,000 for the fleet (FLEET_MANAGER_COST).
+func manager_cost_of(stage_id: StringName) -> float:
 	if stage_id == FLEET_ID:
-		return fleet_capacity()
-	return stage_capacity(stage_id)
+		return FLEET_MANAGER_COST
+	var data: StageData = get_stage_data(stage_id)
+	if data == null:
+		return 0.0
+	return data.manager_cost
 
 
 ## The slowest stage. Ties keep the earlier stage (check-in wins ties).
@@ -165,6 +187,95 @@ func try_upgrade(stage_id: StringName) -> bool:
 	return true
 
 
+# --- Stands, planes, managers (Stage 3) -----------------------------------------
+
+## Next stand price: $500 for the second stand, then x3 per stand owned.
+func next_stand_cost() -> float:
+	var owned_stands: int = GameState.get_stand_count()
+	return 500.0 * pow(3.0, float(maxi(owned_stands - 1, 0)))
+
+
+func try_buy_stand() -> bool:
+	var cost: float = next_stand_cost()
+	if money < cost:
+		return false
+	money -= cost
+	GameState.add_stand()
+	return true
+
+
+## Why can't this plane be bought right now? "" means it can (price aside).
+func plane_block_reason(plane_id: StringName) -> String:
+	var data: PlaneData = get_plane_data(plane_id)
+	if data == null:
+		return "Data missing"
+	if data.needs_second_runway and not GameState.has_second_runway():
+		return "Needs 2nd runway"
+	if GameState.free_stands() <= 0:
+		return "No free stand"
+	return ""
+
+
+func try_buy_plane(plane_id: StringName) -> bool:
+	var data: PlaneData = get_plane_data(plane_id)
+	if data == null or plane_block_reason(plane_id) != "":
+		return false
+	if money < data.price:
+		return false
+	money -= data.price
+	GameState.add_plane(plane_id)
+	return true
+
+
+func try_buy_manager(stage_id: StringName) -> bool:
+	if GameState.has_manager(stage_id):
+		return false
+	var cost: float = manager_cost_of(stage_id)
+	if money < cost:
+		return false
+	money -= cost
+	GameState.set_manager(stage_id)
+	return true
+
+
+# --- Tap a passenger --------------------------------------------------------------
+
+## Tapping a passenger earns one fare. At most 5 taps per second.
+func try_tap() -> bool:
+	var now_ms: int = Time.get_ticks_msec()
+	if now_ms - _tap_window_start_ms >= 1000:
+		_tap_window_start_ms = now_ms
+		_taps_this_second = 0
+	if _taps_this_second >= 5:
+		return false
+	_taps_this_second += 1
+	apply_earnings(current_fare())
+	return true
+
+
+# --- Saving / offline (used by SaveManager) ---------------------------------------
+
+## Loads money totals from a save file.
+func load_save(saved_money: float, saved_lifetime: float) -> void:
+	money = saved_money
+	lifetime_earnings = saved_lifetime
+	money_changed.emit()
+
+
+## Adds earned money (offline earnings, taps) and notifies listeners.
+func apply_earnings(amount: float) -> void:
+	money += amount
+	lifetime_earnings += amount
+	money_changed.emit()
+
+
+## Offline earnings: 50% of the live income rate, for up to 2 hours away.
+## Negative time (clock skew) clamps to zero.
+func offline_earnings(seconds_away: float) -> float:
+	var clamped: float = clampf(seconds_away, 0.0, 2.0 * 3600.0)
+	return income_per_second() * clamped * 0.5
+
+
 # --- Accessors for the UI ------------------------------------------------------
 
 func get_stage_data(stage_id: StringName) -> StageData:
@@ -179,6 +290,10 @@ func get_plane_data(plane_id: StringName) -> PlaneData:
 
 func stage_ids() -> Array[StringName]:
 	return _stage_ids
+
+
+func plane_ids() -> Array[StringName]:
+	return _plane_ids
 
 
 func stage_display_name(stage_id: StringName) -> String:
@@ -243,14 +358,17 @@ func _stage_or_default(stage_id: StringName, res: Resource) -> StageData:
 			data.display_name = "Security"
 			data.base_rate = 0.4
 			data.base_cost = 40.0
+			data.manager_cost = 2500.0
 		&"boarding":
 			data.display_name = "Boarding"
 			data.base_rate = 0.6
 			data.base_cost = 60.0
+			data.manager_cost = 5000.0
 		_:
 			data.display_name = "Check-in"
 			data.base_rate = 0.5
 			data.base_cost = 15.0
+			data.manager_cost = 1000.0
 	return data
 
 
@@ -310,6 +428,9 @@ func _stage_data_from(res: Resource) -> StageData:
 	data.base_rate = float(res.get("base_rate"))
 	data.base_cost = float(res.get("base_cost"))
 	data.cost_growth = float(res.get("cost_growth"))
+	var manager_cost_value: Variant = res.get("manager_cost")
+	if manager_cost_value != null:
+		data.manager_cost = float(manager_cost_value)
 	return data
 
 
