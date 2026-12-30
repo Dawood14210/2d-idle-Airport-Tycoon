@@ -209,29 +209,86 @@ func _milestone_multiplier(level: int) -> float:
 
 
 func _load_data() -> void:
-	# Index the preloaded constants by their stable ids. The ids must match
-	# the id fields in data/*.tres (e.g. stage_id = &"checkin").
-	# NOTE: cast with `as`, never `is`, on the preload consts — in 4.8 the
-	# analyzer resolves preloads at parse time and hard-errors on `is`
-	# checks it deems impossible during the editor's first scan.
-	var checkin_data: StageData = CHECKIN_DATA as StageData
+	# Index the preloaded tuning data by stable ids (must match the id
+	# fields in data/*.tres). The _*_data_from() helpers normalize each
+	# preload into a properly-typed object (see their comment for why).
+	var checkin_data: StageData = _stage_data_from(CHECKIN_DATA)
+	_stages[&"checkin"] = checkin_data
 	if checkin_data == null:
-		# Tuning data loaded without its script (editor was still mid-scan
-		# when this ran). Say so once; consumers guard against the nulls.
-		var message: String = "Economy: tuning data did not load with its scripts."
+		# Values didn't survive loading at all. Say so once, clearly.
+		var message: String = "Economy: tuning data in data/*.tres could not be read."
 		message += " If the editor just finished importing/scanning,"
 		message += " reopen the project and run again."
 		push_error(message)
-	_stages[&"checkin"] = CHECKIN_DATA
-	_stages[&"security"] = SECURITY_DATA
-	_stages[&"boarding"] = BOARDING_DATA
-	_planes[&"propeller"] = PROPELLER_DATA
-	_planes[&"regional"] = REGIONAL_DATA
-	_planes[&"narrowbody"] = NARROWBODY_DATA
-	_planes[&"widebody"] = WIDEBODY_DATA
-	var skardu_data: CityData = SKARDU_DATA as CityData
+	_stages[&"security"] = _stage_data_from(SECURITY_DATA)
+	_stages[&"boarding"] = _stage_data_from(BOARDING_DATA)
+	_planes[&"propeller"] = _plane_data_from(PROPELLER_DATA)
+	_planes[&"regional"] = _plane_data_from(REGIONAL_DATA)
+	_planes[&"narrowbody"] = _plane_data_from(NARROWBODY_DATA)
+	_planes[&"widebody"] = _plane_data_from(WIDEBODY_DATA)
+	var skardu_data: CityData = _city_data_from(SKARDU_DATA)
 	if skardu_data != null:
 		_base_fare = skardu_data.base_fare
+
+
+## Normalizes a preloaded stage .tres into a StageData.
+## QUIRK (seen on Godot 4.8 after a version switch): the preload can come
+## back carrying a *different copy* of its script (loaded by path vs by
+## UID), so `res as StageData` fails even though the file is fine. When
+## that happens we copy the values into a fresh StageData created from
+## the class itself — casts succeed from then on. If even the values
+## are missing, return null and let the caller's guards take over.
+func _stage_data_from(res: Resource) -> StageData:
+	if res == null:
+		return null
+	var typed: StageData = res as StageData
+	if typed != null:
+		return typed
+	if res.get("base_rate") == null:
+		return null
+	var data := StageData.new()
+	data.stage_id = StringName(res.get("stage_id"))
+	data.display_name = String(res.get("display_name"))
+	data.base_rate = float(res.get("base_rate"))
+	data.base_cost = float(res.get("base_cost"))
+	data.cost_growth = float(res.get("cost_growth"))
+	return data
+
+
+## Same normalization as _stage_data_from, for planes.
+func _plane_data_from(res: Resource) -> PlaneData:
+	if res == null:
+		return null
+	var typed: PlaneData = res as PlaneData
+	if typed != null:
+		return typed
+	if res.get("passengers_per_sec") == null:
+		return null
+	var data := PlaneData.new()
+	data.plane_id = StringName(res.get("plane_id"))
+	data.display_name = String(res.get("display_name"))
+	data.passengers_per_sec = float(res.get("passengers_per_sec"))
+	data.fare_multiplier = float(res.get("fare_multiplier"))
+	data.price = float(res.get("price"))
+	data.needs_second_runway = bool(res.get("needs_second_runway"))
+	data.texture = res.get("texture") as Texture2D
+	return data
+
+
+## Same normalization as _stage_data_from, for the city.
+func _city_data_from(res: Resource) -> CityData:
+	if res == null:
+		return null
+	var typed: CityData = res as CityData
+	if typed != null:
+		return typed
+	if res.get("base_fare") == null:
+		return null
+	var data := CityData.new()
+	data.city_id = StringName(res.get("city_id"))
+	data.display_name = String(res.get("display_name"))
+	data.base_fare = float(res.get("base_fare"))
+	return data
 
 
 ## 950 -> "950", 1234 -> "1.2K", 3400000 -> "3.4M". Every label uses this.
