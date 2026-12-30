@@ -1,0 +1,11 @@
+[gd_resource type="Resource" script_class="PlaneData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/plane_data.gd" id="1_regional"]
+
+[resource]
+plane_id = &"regional"
+display_name = "Regional Jet"
+passengers_per_sec = 0.8
+fare_multiplier = 2.0
+price = 5000.0
+needs_second_runway = false
