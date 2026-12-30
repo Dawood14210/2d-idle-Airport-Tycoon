@@ -1,6 +1,7 @@
-[gd_resource type="Resource" script_class="PlaneData" load_steps=2 format=3]
+[gd_resource type="Resource" script_class="PlaneData" load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://scripts/resources/plane_data.gd" id="1_propeller"]
+[ext_resource type="Texture2D" path="res://art/plane_propeller.png" id="2_propeller"]
 
 [resource]
 plane_id = &"propeller"
@@ -9,3 +10,4 @@ passengers_per_sec = 0.5
 fare_multiplier = 1.0
 price = 250.0
 needs_second_runway = false
+texture = ExtResource("2_propeller")

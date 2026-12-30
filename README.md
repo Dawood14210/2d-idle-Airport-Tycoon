@@ -37,7 +37,7 @@ res://
 │   ├── stages/              checkin / security / boarding
 │   ├── planes/              propeller / regional / narrowbody / widebody
 │   └── cities/              skardu (Islamabad arrives in Stage 5)
-└── art/                     placeholder sprites (Stage 2)
+└── art/                     placeholder PNGs — swap files freely
 ```
 
 ## How the pieces talk
