@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="StageData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/stage_data.gd" id="1_checkin"]
+
+[resource]
+stage_id = &"checkin"
+display_name = "Check-in"
+base_rate = 0.5
+base_cost = 15.0
+cost_growth = 1.15

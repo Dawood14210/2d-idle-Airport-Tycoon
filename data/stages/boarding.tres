@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="StageData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/stage_data.gd" id="1_boarding"]
+
+[resource]
+stage_id = &"boarding"
+display_name = "Boarding"
+base_rate = 0.6
+base_cost = 60.0
+cost_growth = 1.15
