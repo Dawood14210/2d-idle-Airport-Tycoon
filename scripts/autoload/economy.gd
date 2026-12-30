@@ -6,18 +6,17 @@ extends Node
 signal money_changed
 signal upgrades_changed
 
-const STAGE_PATHS: Array[String] = [
-	"res://data/stages/checkin.tres",
-	"res://data/stages/security.tres",
-	"res://data/stages/boarding.tres",
-]
-const PLANE_PATHS: Array[String] = [
-	"res://data/planes/propeller.tres",
-	"res://data/planes/regional.tres",
-	"res://data/planes/narrowbody.tres",
-	"res://data/planes/widebody.tres",
-]
-const CITY_PATH: String = "res://data/cities/skardu.tres"
+## All tuning data, preloaded (not load()ed at runtime): the editor checks
+## these at compile time, so a missing/broken .tres fails loudly in the
+## editor instead of silently at runtime. Still tune numbers in data/*.tres.
+const CHECKIN_DATA: StageData = preload("res://data/stages/checkin.tres")
+const SECURITY_DATA: StageData = preload("res://data/stages/security.tres")
+const BOARDING_DATA: StageData = preload("res://data/stages/boarding.tres")
+const PROPELLER_DATA: PlaneData = preload("res://data/planes/propeller.tres")
+const REGIONAL_DATA: PlaneData = preload("res://data/planes/regional.tres")
+const NARROWBODY_DATA: PlaneData = preload("res://data/planes/narrowbody.tres")
+const WIDEBODY_DATA: PlaneData = preload("res://data/planes/widebody.tres")
+const SKARDU_DATA: CityData = preload("res://data/cities/skardu.tres")
 ## At these levels capacity doubles again (x2, then x4, then x8 total).
 const MILESTONE_LEVELS: Array[int] = [25, 50, 100]
 const FLEET_ID: StringName = &"fleet"
@@ -29,9 +28,6 @@ var lifetime_earnings: float = 0.0
 
 var _stages: Dictionary = {} # StringName -> StageData
 var _planes: Dictionary = {} # StringName -> PlaneData
-## Stage ids whose .tres failed to load. Remembered so we report the
-## problem once at startup instead of spamming Output every frame.
-var _failed_stages: Dictionary = {} # StringName -> bool
 var _stage_ids: Array[StringName] = [&"checkin", &"security", &"boarding"]
 var _base_fare: float = 5.0
 
@@ -60,8 +56,8 @@ func _on_upgrades_changed() -> void:
 func capacity_at_level(stage_id: StringName, level: int) -> float:
 	var data: StageData = get_stage_data(stage_id)
 	if data == null:
-		# get_stage_data already reported the missing file once. Returning
-		# 0.0 keeps the game alive (at $0 income) instead of crashing.
+		# Should be impossible (data is preloaded), but never crash on it:
+		# 0.0 capacity ($0 income) beats a Nil error.
 		return 0.0
 	return data.base_rate * float(level) * _milestone_multiplier(level)
 
@@ -164,20 +160,9 @@ func try_upgrade(stage_id: StringName) -> bool:
 # --- Accessors for the UI ------------------------------------------------------
 
 func get_stage_data(stage_id: StringName) -> StageData:
-	if _stages.has(stage_id):
-		return _stages[stage_id] as StageData
-	if _failed_stages.has(stage_id):
-		return null # already reported once when loading failed
-	# Fallback: load by the conventional path and cache it under the
-	# requested id. Covers any case where _load_data missed this stage.
-	var path: String = "res://data/stages/%s.tres" % String(stage_id)
-	var data: StageData = load(path) as StageData
-	if data != null:
-		_stages[stage_id] = data
-		return data
-	_failed_stages[stage_id] = true
-	push_error("Economy: no stage data for '%s' (tried %s)." % [String(stage_id), path])
-	return null
+	# Preloaded data (_load_data) guarantees a hit for real stage ids.
+	# The null guards in callers cover anything unexpected.
+	return _stages.get(stage_id) as StageData
 
 
 func get_plane_data(plane_id: StringName) -> PlaneData:
@@ -216,31 +201,17 @@ func _milestone_multiplier(level: int) -> float:
 
 
 func _load_data() -> void:
-	for i in STAGE_PATHS.size():
-		var path: String = STAGE_PATHS[i]
-		var data: StageData = load(path) as StageData
-		if data == null:
-			# Do NOT swallow this silently (that used to become a Nil crash
-			# in the HUD). Report it once, remember it, move on.
-			var failed_id: StringName = StringName(path.get_file().get_basename())
-			_failed_stages[failed_id] = true
-			var message: String = "Economy: could not load stage data from '%s'." % path
-			message += " If you just switched Godot versions, let the editor finish"
-			message += " importing and run again (or delete the .godot folder and reopen)."
-			push_error(message)
-		else:
-			_stages[data.stage_id] = data
-	for i in PLANE_PATHS.size():
-		var plane: PlaneData = load(PLANE_PATHS[i]) as PlaneData
-		if plane == null:
-			push_error("Economy: could not load plane data from '%s'." % PLANE_PATHS[i])
-		else:
-			_planes[plane.plane_id] = plane
-	var city: CityData = load(CITY_PATH) as CityData
-	if city == null:
-		push_error("Economy: could not load city data from '%s'; using default fare $5." % CITY_PATH)
-	else:
-		_base_fare = city.base_fare
+	# Just index the preloaded constants (see the preload block at the top).
+	# preload() guarantees these are non-null, or the editor would have
+	# refused to compile this script in the first place.
+	_stages[CHECKIN_DATA.stage_id] = CHECKIN_DATA
+	_stages[SECURITY_DATA.stage_id] = SECURITY_DATA
+	_stages[BOARDING_DATA.stage_id] = BOARDING_DATA
+	_planes[PROPELLER_DATA.plane_id] = PROPELLER_DATA
+	_planes[REGIONAL_DATA.plane_id] = REGIONAL_DATA
+	_planes[NARROWBODY_DATA.plane_id] = NARROWBODY_DATA
+	_planes[WIDEBODY_DATA.plane_id] = WIDEBODY_DATA
+	_base_fare = SKARDU_DATA.base_fare
 
 
 ## 950 -> "950", 1234 -> "1.2K", 3400000 -> "3.4M". Every label uses this.
