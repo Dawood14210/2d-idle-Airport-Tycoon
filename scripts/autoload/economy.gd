@@ -6,17 +6,21 @@ extends Node
 signal money_changed
 signal upgrades_changed
 
-## All tuning data, preloaded (not load()ed at runtime): the editor checks
-## these at compile time, so a missing/broken .tres fails loudly in the
-## editor instead of silently at runtime. Still tune numbers in data/*.tres.
-const CHECKIN_DATA: StageData = preload("res://data/stages/checkin.tres")
-const SECURITY_DATA: StageData = preload("res://data/stages/security.tres")
-const BOARDING_DATA: StageData = preload("res://data/stages/boarding.tres")
-const PROPELLER_DATA: PlaneData = preload("res://data/planes/propeller.tres")
-const REGIONAL_DATA: PlaneData = preload("res://data/planes/regional.tres")
-const NARROWBODY_DATA: PlaneData = preload("res://data/planes/narrowbody.tres")
-const WIDEBODY_DATA: PlaneData = preload("res://data/planes/widebody.tres")
-const SKARDU_DATA: CityData = preload("res://data/cities/skardu.tres")
+## All tuning data, preloaded (not load()ed at runtime) so the editor
+## validates the files at compile time. Still tune numbers in data/*.tres.
+## Deliberately UNTYPED: a typed preload (e.g. `: StageData`) fails to
+## parse while the editor is doing its first scan — the global class
+## cache isn't built yet, so the .tres loads script-less and the type
+## check rejects it. Plain preloads parse in every state; _load_data
+## checks the types at runtime instead.
+const CHECKIN_DATA = preload("res://data/stages/checkin.tres")
+const SECURITY_DATA = preload("res://data/stages/security.tres")
+const BOARDING_DATA = preload("res://data/stages/boarding.tres")
+const PROPELLER_DATA = preload("res://data/planes/propeller.tres")
+const REGIONAL_DATA = preload("res://data/planes/regional.tres")
+const NARROWBODY_DATA = preload("res://data/planes/narrowbody.tres")
+const WIDEBODY_DATA = preload("res://data/planes/widebody.tres")
+const SKARDU_DATA = preload("res://data/cities/skardu.tres")
 ## At these levels capacity doubles again (x2, then x4, then x8 total).
 const MILESTONE_LEVELS: Array[int] = [25, 50, 100]
 const FLEET_ID: StringName = &"fleet"
@@ -72,6 +76,8 @@ func fleet_capacity() -> float:
 	for key in _planes.keys():
 		var plane_id: StringName = StringName(key)
 		var plane: PlaneData = _planes[plane_id] as PlaneData
+		if plane == null:
+			continue # script-less data can't be summed; skip it
 		total += plane.passengers_per_sec * float(GameState.get_plane_count(plane_id))
 	return total
 
@@ -108,6 +114,8 @@ func average_fare_multiplier() -> float:
 	for key in _planes.keys():
 		var plane_id: StringName = StringName(key)
 		var plane: PlaneData = _planes[plane_id] as PlaneData
+		if plane == null:
+			continue # script-less data (see _load_data); skip it
 		var count: int = GameState.get_plane_count(plane_id)
 		plane_total += count
 		weighted += plane.fare_multiplier * float(count)
@@ -201,17 +209,144 @@ func _milestone_multiplier(level: int) -> float:
 
 
 func _load_data() -> void:
-	# Just index the preloaded constants (see the preload block at the top).
-	# preload() guarantees these are non-null, or the editor would have
-	# refused to compile this script in the first place.
-	_stages[CHECKIN_DATA.stage_id] = CHECKIN_DATA
-	_stages[SECURITY_DATA.stage_id] = SECURITY_DATA
-	_stages[BOARDING_DATA.stage_id] = BOARDING_DATA
-	_planes[PROPELLER_DATA.plane_id] = PROPELLER_DATA
-	_planes[REGIONAL_DATA.plane_id] = REGIONAL_DATA
-	_planes[NARROWBODY_DATA.plane_id] = NARROWBODY_DATA
-	_planes[WIDEBODY_DATA.plane_id] = WIDEBODY_DATA
-	_base_fare = SKARDU_DATA.base_fare
+	# Index the preloaded tuning data by stable ids (must match the id
+	# fields in data/*.tres). The _*_or_default() helpers normalize each
+	# preload into a properly-typed object (see _stage_data_from for why),
+	# falling back to built-in spec defaults (+ warning) if a file is
+	# unreadable — the .tres stays authoritative whenever it loads.
+	_stages[&"checkin"] = _stage_or_default(&"checkin", CHECKIN_DATA)
+	_stages[&"security"] = _stage_or_default(&"security", SECURITY_DATA)
+	_stages[&"boarding"] = _stage_or_default(&"boarding", BOARDING_DATA)
+	_planes[&"propeller"] = _plane_or_default(&"propeller", PROPELLER_DATA)
+	_planes[&"regional"] = _plane_or_default(&"regional", REGIONAL_DATA)
+	_planes[&"narrowbody"] = _plane_or_default(&"narrowbody", NARROWBODY_DATA)
+	_planes[&"widebody"] = _plane_or_default(&"widebody", WIDEBODY_DATA)
+	var skardu_data: CityData = _city_data_from(SKARDU_DATA)
+	if skardu_data != null:
+		_base_fare = skardu_data.base_fare
+
+
+## _stage_data_from, or built-in spec defaults (+ warning) if unreadable.
+## Emergency net only: on a healthy setup the .tres always loads and this
+## never triggers. (Seen on 4.8 when the editor's .godot caches were built
+## mid-scan: delete the .godot folder and reopen to heal it for good.)
+func _stage_or_default(stage_id: StringName, res: Resource) -> StageData:
+	var data: StageData = _stage_data_from(res)
+	if data != null:
+		return data
+	push_warning("Economy: stage '%s' unreadable - using built-in defaults." % String(stage_id))
+	data = StageData.new()
+	data.stage_id = stage_id
+	data.cost_growth = 1.15
+	match stage_id:
+		&"security":
+			data.display_name = "Security"
+			data.base_rate = 0.4
+			data.base_cost = 40.0
+		&"boarding":
+			data.display_name = "Boarding"
+			data.base_rate = 0.6
+			data.base_cost = 60.0
+		_:
+			data.display_name = "Check-in"
+			data.base_rate = 0.5
+			data.base_cost = 15.0
+	return data
+
+
+## _plane_data_from, or built-in spec defaults (+ warning) if unreadable.
+## Texture stays null in defaults (plane.gd preloads the art directly);
+## Stage 3's fleet code will revisit this.
+func _plane_or_default(plane_id: StringName, res: Resource) -> PlaneData:
+	var data: PlaneData = _plane_data_from(res)
+	if data != null:
+		return data
+	push_warning("Economy: plane '%s' unreadable - using built-in defaults." % String(plane_id))
+	data = PlaneData.new()
+	data.plane_id = plane_id
+	match plane_id:
+		&"regional":
+			data.display_name = "Regional Jet"
+			data.passengers_per_sec = 0.8
+			data.fare_multiplier = 2.0
+			data.price = 5000.0
+		&"narrowbody":
+			data.display_name = "Narrow-body"
+			data.passengers_per_sec = 1.5
+			data.fare_multiplier = 4.0
+			data.price = 100000.0
+		&"widebody":
+			data.display_name = "Wide-body"
+			data.passengers_per_sec = 2.0
+			data.fare_multiplier = 8.0
+			data.price = 2000000.0
+			data.needs_second_runway = true
+		_:
+			data.display_name = "Propeller"
+			data.passengers_per_sec = 0.5
+			data.fare_multiplier = 1.0
+			data.price = 250.0
+	return data
+
+
+## Normalizes a preloaded stage .tres into a StageData.
+## QUIRK (seen on Godot 4.8 after a version switch): the preload can come
+## back carrying a *different copy* of its script (loaded by path vs by
+## UID), so `res as StageData` fails even though the file is fine. When
+## that happens we copy the values into a fresh StageData created from
+## the class itself — casts succeed from then on. If even the values
+## are missing, return null and let the caller's guards take over.
+func _stage_data_from(res: Resource) -> StageData:
+	if res == null:
+		return null
+	var typed: StageData = res as StageData
+	if typed != null:
+		return typed
+	if res.get("base_rate") == null:
+		return null
+	var data := StageData.new()
+	data.stage_id = StringName(res.get("stage_id"))
+	data.display_name = String(res.get("display_name"))
+	data.base_rate = float(res.get("base_rate"))
+	data.base_cost = float(res.get("base_cost"))
+	data.cost_growth = float(res.get("cost_growth"))
+	return data
+
+
+## Same normalization as _stage_data_from, for planes.
+func _plane_data_from(res: Resource) -> PlaneData:
+	if res == null:
+		return null
+	var typed: PlaneData = res as PlaneData
+	if typed != null:
+		return typed
+	if res.get("passengers_per_sec") == null:
+		return null
+	var data := PlaneData.new()
+	data.plane_id = StringName(res.get("plane_id"))
+	data.display_name = String(res.get("display_name"))
+	data.passengers_per_sec = float(res.get("passengers_per_sec"))
+	data.fare_multiplier = float(res.get("fare_multiplier"))
+	data.price = float(res.get("price"))
+	data.needs_second_runway = bool(res.get("needs_second_runway"))
+	data.texture = res.get("texture") as Texture2D
+	return data
+
+
+## Same normalization as _stage_data_from, for the city.
+func _city_data_from(res: Resource) -> CityData:
+	if res == null:
+		return null
+	var typed: CityData = res as CityData
+	if typed != null:
+		return typed
+	if res.get("base_fare") == null:
+		return null
+	var data := CityData.new()
+	data.city_id = StringName(res.get("city_id"))
+	data.display_name = String(res.get("display_name"))
+	data.base_fare = float(res.get("base_fare"))
+	return data
 
 
 ## 950 -> "950", 1234 -> "1.2K", 3400000 -> "3.4M". Every label uses this.

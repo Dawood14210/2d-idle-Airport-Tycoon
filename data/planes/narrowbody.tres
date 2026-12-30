@@ -1,6 +1,7 @@
-[gd_resource type="Resource" script_class="PlaneData" load_steps=2 format=3]
+[gd_resource type="Resource" script_class="PlaneData" load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://scripts/resources/plane_data.gd" id="1_narrowbody"]
+[ext_resource type="Texture2D" path="res://art/plane_narrowbody.png" id="2_narrowbody"]
 
 [resource]
 plane_id = &"narrowbody"
@@ -9,3 +10,4 @@ passengers_per_sec = 1.5
 fare_multiplier = 4.0
 price = 100000.0
 needs_second_runway = false
+texture = ExtResource("2_narrowbody")

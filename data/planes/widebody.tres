@@ -1,6 +1,7 @@
-[gd_resource type="Resource" script_class="PlaneData" load_steps=2 format=3]
+[gd_resource type="Resource" script_class="PlaneData" load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://scripts/resources/plane_data.gd" id="1_widebody"]
+[ext_resource type="Texture2D" path="res://art/plane_widebody.png" id="2_widebody"]
 
 [resource]
 plane_id = &"widebody"
@@ -9,3 +10,4 @@ passengers_per_sec = 2.0
 fare_multiplier = 8.0
 price = 2000000.0
 needs_second_runway = true
+texture = ExtResource("2_widebody")
